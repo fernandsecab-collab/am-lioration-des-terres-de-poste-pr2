@@ -1,0 +1,62 @@
+name: Windows Electron Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Configure public npm registry
+        shell: pwsh
+        run: |
+          npm config set registry https://registry.npmjs.org/
+          npm config delete proxy 2>$null
+          npm config delete https-proxy 2>$null
+          npm config set fund false
+          npm config set audit false
+          npm config set package-lock false
+          npm cache clean --force
+
+      - name: Install dependencies
+        shell: pwsh
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: |
+          npm install --include=dev --legacy-peer-deps --ignore-scripts --no-audit --no-fund --package-lock=false
+
+      - name: Verify local build tools
+        shell: pwsh
+        run: |
+          if (!(Test-Path "node_modules/.bin/vite.cmd")) { throw "Vite was not installed" }
+          if (!(Test-Path "node_modules/.bin/electron-builder.cmd")) { throw "electron-builder was not installed" }
+          & .\node_modules\.bin\vite.cmd --version
+          & .\node_modules\.bin\electron-builder.cmd --version
+
+      - name: Build Windows EXE
+        shell: pwsh
+        env:
+          NPM_CONFIG_REGISTRY: https://registry.npmjs.org/
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          & .\node_modules\.bin\vite.cmd build
+          & .\node_modules\.bin\electron-builder.cmd --win nsis portable --publish never
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SECAB-Couplage-Expert-Premium-Windows
+          path: release/windows/**
+          if-no-files-found: error
